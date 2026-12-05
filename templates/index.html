@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Symptom Checker</title>
+  <style>
+    :root { --ink:#1e293b; --muted:#64748b; --accent:#0e7490; --line:#dbe4ee; --bg:#f4f9fb; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; color:var(--ink); background:var(--bg); }
+    header { max-width:980px; margin:0 auto; padding:44px 24px 8px; }
+    h1 { margin:0 0 8px; font-size:2.1rem; }
+    p.lead { margin:0; color:var(--muted); }
+    .banner { max-width:980px; margin:16px auto 0; padding:0 24px; }
+    .banner p { background:#fef2f2; border:1px solid #fecaca; color:#991b1b; border-radius:10px; padding:12px 14px; font-size:.85rem; margin:0; }
+    main { max-width:980px; margin:0 auto; padding:20px 24px 60px; display:grid; gap:24px; grid-template-columns:360px 1fr; }
+    @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+    form { background:#fff; border:1px solid var(--line); border-radius:14px; padding:20px; height:max-content; }
+    fieldset { border:0; padding:0; margin:0 0 14px; }
+    legend { font-weight:700; margin-bottom:8px; }
+    .checks { display:grid; gap:6px; }
+    .checks label { display:flex; gap:8px; align-items:center; font-size:.9rem; }
+    .checks label.red { color:#b91c1c; font-weight:600; }
+    .row { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .row label { display:flex; flex-direction:column; gap:4px; font-size:.8rem; font-weight:600; color:var(--muted); }
+    select, input { padding:8px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+    button { width:100%; margin-top:8px; background:var(--accent); color:#fff; border:0; padding:12px; border-radius:9px; font:inherit; font-weight:600; cursor:pointer; }
+    #status { color:#b91c1c; min-height:1.2em; margin-bottom:10px; }
+    .panel { background:#fff; border:1px solid var(--line); border-radius:14px; padding:22px; }
+    .level { display:inline-block; border-radius:999px; padding:4px 12px; font-size:.75rem; font-weight:700; text-transform:uppercase; letter-spacing:.06em; }
+    .level.emergency { background:#fee2e2; color:#991b1b; }
+    .level.urgent { background:#ffedd5; color:#9a3412; }
+    .level.routine { background:#dbeafe; color:#1e40af; }
+    .level.self-care { background:#dcfce7; color:#166534; }
+    .panel h2 { margin:10px 0 4px; }
+    .panel h3 { font-size:.95rem; margin:18px 0 6px; }
+    .panel ul { padding-left:20px; margin:6px 0; }
+    .conditions { color:var(--muted); font-size:.9rem; }
+    .disc { font-size:.78rem; color:var(--muted); border-top:1px solid var(--line); margin-top:16px; padding-top:12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Symptom Checker</h1>
+    <p class="lead">A simple urgency guide. It does not diagnose anything.</p>
+  </header>
+  <div class="banner"><p>{{ disclaimer }}</p></div>
+  <main>
+    <form id="form">
+      <fieldset>
+        <legend>Symptoms</legend>
+        <div class="checks">
+          {% for key, symptom in symptoms.items() %}
+          <label class="{{ 'red' if symptom.red_flag else '' }}">
+            <input type="checkbox" name="symptoms" value="{{ key }}"> {{ symptom.label }}
+          </label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Details</legend>
+        <div class="row">
+          <label>Duration (days)
+            <input id="duration" type="number" min="0" max="365" value="2">
+          </label>
+          <label>Severity
+            <select id="severity">
+              {% for level in severities %}<option value="{{ level }}">{{ level|capitalize }}</option>{% endfor %}
+            </select>
+          </label>
+          <label>Age group
+            <select id="age">
+              {% for group in age_groups %}<option value="{{ group }}" {{ 'selected' if group == 'adult' else '' }}>{{ group|replace('_', ' ')|capitalize }}</option>{% endfor %}
+            </select>
+          </label>
+        </div>
+      </fieldset>
+      <button type="submit">Check urgency</button>
+    </form>
+    <section>
+      <div id="status"></div>
+      <div id="result"></div>
+    </section>
+  </main>
+  <script>
+    const form = document.getElementById("form");
+    const status = document.getElementById("status");
+    const result = document.getElementById("result");
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      status.textContent = "";
+      result.innerHTML = "";
+      const symptoms = [...form.querySelectorAll("input[name=symptoms]:checked")].map((el) => el.value);
+      const response = await fetch("/api/triage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          symptoms,
+          duration_days: Number(document.getElementById("duration").value),
+          severity: document.getElementById("severity").value,
+          age_group: document.getElementById("age").value
+        })
+      });
+      const data = await response.json();
+      if (!response.ok) { status.textContent = data.error; return; }
+      const panel = document.createElement("div");
+      panel.className = "panel";
+      panel.innerHTML = "<span class='level " + data.urgency + "'></span><h2></h2><p class='headline'></p>" +
+        "<p class='conditions'></p><h3>What to do</h3><ul class='advice'></ul>" +
+        "<h3>Seek help immediately for</h3><ul class='help'></ul><p class='disc'></p>";
+      panel.querySelector(".level").textContent = data.label;
+      panel.querySelector("h2").textContent = data.headline;
+      panel.querySelector(".headline").textContent = data.reasons.join(" ");
+      panel.querySelector(".conditions").textContent = "Possible condition groups (not a diagnosis): " + data.conditions.join(", ");
+      data.advice.forEach((item) => {
+        const li = document.createElement("li");
+        li.textContent = item;
+        panel.querySelector(".advice").appendChild(li);
+      });
+      data.when_to_seek_help.forEach((item) => {
+        const li = document.createElement("li");
+        li.textContent = item;
+        panel.querySelector(".help").appendChild(li);
+      });
+      panel.querySelector(".disc").textContent = data.disclaimer;
+      result.appendChild(panel);
+    });
+  </script>
+</body>
+</html>
